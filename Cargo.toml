@@ -1,0 +1,16 @@
+[package]
+name = "can_outbox"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Frames on their way out to a CAN controller, each with its sender's tag, over a confirmed can-hal channel: queued until there is room, taken back on request, and each sender told what became of its frame."
+
+# Its own workspace, as the other libraries beside it.
+[workspace]
+
+[dependencies]
+# Our fork of can-hal-rs, beside this repository, until upstream has confirmed transmission.
+can-hal = { package = "can-hal-rs", path = "../can-hal-rs/can-hal" }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
