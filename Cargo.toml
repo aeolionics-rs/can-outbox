@@ -8,9 +8,14 @@ description = "Frames on their way out to a CAN controller, each with its sender
 # Its own workspace, as the other libraries beside it.
 [workspace]
 
+[features]
+# can-hal's std (its errors as `std::error::Error`); off for `no_std` builds.
+default = ["std"]
+std = ["can-hal/std"]
+
 [dependencies]
 # Our fork of can-hal-rs, beside this repository, until upstream has confirmed transmission.
-can-hal = { package = "can-hal-rs", path = "../can-hal-rs/can-hal" }
+can-hal = { package = "can-hal-rs", path = "../can-hal-rs/can-hal", default-features = false }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

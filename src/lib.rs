@@ -20,8 +20,14 @@
 //! reader and a writer apart would let a frame go while word that its sender lost the right to
 //! send it waits to be read.
 
-use std::collections::VecDeque;
-use std::time::Duration;
+#![no_std]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+use alloc::collections::VecDeque;
+use core::time::Duration;
 
 use can_hal::{
     Abort, AbortError, BusState, ConfirmedTransmit, Event as Reported, Failure, Outcome, ReceiveEvents, TransmitId,
@@ -278,6 +284,7 @@ where
 #[cfg(test)]
 mod tests {
     use std::fmt;
+    use std::vec::Vec;
 
     use can_hal::{CanFrame, CanId, Timestamped};
 
