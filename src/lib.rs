@@ -30,7 +30,7 @@ use alloc::collections::VecDeque;
 use core::time::Duration;
 
 use can_hal::{
-    Abort, AbortError, BusState, ConfirmedTransmit, Event as Reported, Failure, Outcome, ReceiveEvents, TransmitId,
+    Abort, AbortError, BusErrorKind, BusState, ConfirmedTransmit, Event as Reported, Failure, Outcome, ReceiveEvents, TransmitId,
     TryTransmitError,
 };
 
@@ -41,8 +41,10 @@ pub struct Stamped<F, S> {
     pub at: S,
 }
 
-/// What happened on the bus, or to a frame handed over: frames `F`, tags `T`, times `S`.
+/// What happened on the bus, or to a frame handed over: frames `F`, tags `T`, times `S`. More
+/// kinds may come, as they do in can-hal's events.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Event<F, T, S> {
     /// A frame was received.
     Received(Stamped<F, S>),
@@ -54,6 +56,11 @@ pub enum Event<F, T, S> {
     Failed(F, T, Failure),
     /// The controller's error state changed.
     BusStateChanged(BusState),
+    /// The controller's error warning was set (`true`) or cleared, an error counter having
+    /// crossed the warning level, as the channel reports it.
+    ErrorWarning(bool),
+    /// A bus error, when the channel reports them.
+    BusError(BusErrorKind),
 }
 
 /// A frame handed to the channel: its id there, the frame and its tag, and whether its sender
@@ -277,6 +284,10 @@ where
                 }
             }
             Reported::BusStateChanged(state) => Event::BusStateChanged(state),
+            Reported::ErrorWarning(set) => Event::ErrorWarning(set),
+            Reported::BusError(kind) => Event::BusError(kind),
+            // A kind this crate doesn't know yet: passed over.
+            _ => return None,
         })
     }
 }
@@ -538,6 +549,10 @@ mod tests {
         channel.reports.push_back(Reported::Transmitted { id: TransmitId(99), outcome: Outcome::Sent(5) });
         channel.reports.push_back(Reported::BusStateChanged(BusState::ErrorPassive));
         assert_eq!(events(&mut outbox), [Event::BusStateChanged(BusState::ErrorPassive)]);
+        let channel = outbox.channel_mut();
+        channel.reports.push_back(Reported::ErrorWarning(true));
+        channel.reports.push_back(Reported::BusError(BusErrorKind::Acknowledgement));
+        assert_eq!(events(&mut outbox), [Event::ErrorWarning(true), Event::BusError(BusErrorKind::Acknowledgement)]);
     }
 
     #[test]
