@@ -63,6 +63,22 @@ pub enum Event<F, T, S> {
     BusError(BusErrorKind),
 }
 
+/// A restart of the channel's controller on its way ([`Outbox::begin_restart`]), to go ahead once
+/// the channel has reported every frame handed over, or by `I`, a deadline on the caller's clock.
+#[must_use = "a restart left unfinished leaves the outbox paused"]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restart<I> {
+    by: I,
+}
+
+impl<I> Restart<I> {
+    /// When it goes ahead with frames still handed over: for a caller working out how long it may
+    /// wait for the next event.
+    pub fn by(&self) -> &I {
+        &self.by
+    }
+}
+
 /// A frame handed to the channel: its id there, the frame and its tag, and whether its sender
 /// took it back.
 struct Handed<F, T> {
@@ -230,6 +246,41 @@ where
 
     pub fn is_paused(&self) -> bool {
         self.paused
+    }
+
+    /// Starts a restart of the channel's controller (a change of bitrate, say): pauses the outbox
+    /// (see [`pause`](Self::pause)), so that the channel finishes with the frames it has and is
+    /// handed no more. [`try_restart`](Self::try_restart) then restarts it once it has reported
+    /// them all, or at `by`, whichever comes first.
+    ///
+    /// Two calls, not one: until the restart goes ahead the channel reports frames received and
+    /// sent, which are the caller's, so the caller goes on reading them
+    /// ([`poll_event`](Self::poll_event), [`next_event`](Self::next_event)) and tries the restart
+    /// after each, waiting no later than [`Restart::by`].
+    pub fn begin_restart<I>(&mut self, by: I) -> Restart<I> {
+        self.paused = true;
+        Restart { by }
+    }
+
+    /// Goes ahead with `restart` if the channel has reported every frame handed over, or `now` is
+    /// at or past its deadline: runs `reconfigure` on the channel (to stop, set up and start its
+    /// controller), resumes the outbox, whatever `reconfigure` returns, and returns that.
+    /// Otherwise it gives `restart` back, the outbox still paused, to try again.
+    ///
+    /// Frames still handed over at the deadline are the channel's to report as it restarts (as
+    /// abandoned, say); this outbox tells their senders when it does. A restart ends a
+    /// [`pause`](Self::pause) of the caller's too.
+    ///
+    /// # Errors
+    ///
+    /// `restart`, given back, if it isn't time yet.
+    pub fn try_restart<I: PartialOrd, R>(&mut self, restart: Restart<I>, now: &I, reconfigure: impl FnOnce(&mut C) -> R) -> Result<R, Restart<I>> {
+        if !self.handed.is_empty() && *now < restart.by {
+            return Err(restart);
+        }
+        let result = reconfigure(&mut self.channel);
+        self.paused = false;
+        Ok(result)
     }
 
     /// What happened next, if anything has, without waiting.
@@ -527,6 +578,62 @@ mod tests {
         outbox.resume();
         outbox.flush().unwrap();
         assert_eq!(outbox.handed(), 1);
+    }
+
+    #[test]
+    fn a_restart_waits_for_the_frames_handed_over() {
+        let mut outbox = Outbox::new(Mock::new(2), 4);
+        for n in 1..=3 {
+            outbox.push(frame(n), n).unwrap();
+        }
+        outbox.flush().unwrap();
+        let restart = outbox.begin_restart(1_000u32);
+        // Paused: nothing more handed over meanwhile.
+        outbox.flush().unwrap();
+        assert!(!outbox.has_room());
+        assert_eq!((outbox.handed(), outbox.waiting()), (2, 1));
+
+        // Two handed over, not yet reported: not yet.
+        let restart = outbox.try_restart(restart, &10, |_| unreachable!("restarted with frames handed over")).unwrap_err();
+        outbox.channel_mut().send_one();
+        let _ = events(&mut outbox);
+        let restart = outbox.try_restart(restart, &20, |_| unreachable!("restarted with a frame handed over")).unwrap_err();
+        outbox.channel_mut().send_one();
+        let _ = events(&mut outbox);
+
+        // All reported: the restart goes ahead, what it returns comes back, and the outbox resumes.
+        assert_eq!(outbox.try_restart(restart, &30, |channel| channel.sent.len()), Ok(2));
+        assert!(!outbox.is_paused());
+        outbox.flush().unwrap();
+        assert_eq!(outbox.handed(), 1);
+    }
+
+    #[test]
+    fn a_restart_with_nothing_handed_over_goes_ahead_at_once() {
+        let mut outbox = Outbox::<_, _, u8>::new(Mock::new(1), 1);
+        let restart = outbox.begin_restart(Duration::from_millis(100));
+        assert_eq!(outbox.try_restart(restart, &Duration::ZERO, |_| "restarted"), Ok("restarted"));
+        assert!(!outbox.is_paused());
+    }
+
+    #[test]
+    fn a_restart_goes_ahead_at_its_deadline_with_frames_still_handed_over() {
+        let mut outbox = Outbox::new(Mock::new(1), 1);
+        outbox.push(frame(1), 1).unwrap();
+        outbox.flush().unwrap();
+        let restart = outbox.begin_restart(100u32);
+        let restart = outbox.try_restart(restart, &99, |_| unreachable!("restarted early")).unwrap_err();
+        assert_eq!(*restart.by(), 100);
+        // As a controller's stop does: the frame it had is reported failed, after the restart.
+        let result: Result<(), MockError> = outbox.try_restart(restart, &100, |channel| {
+            channel.finish_one(|_| Outcome::Failed(Failure::Unconfirmed));
+            Err(MockError)
+        }).unwrap();
+        // The outbox resumes even when the restart fails: the caller has the error.
+        assert_eq!(result, Err(MockError));
+        assert!(!outbox.is_paused());
+        assert_eq!(events(&mut outbox), [Event::Failed(frame(1), 1, Failure::Unconfirmed)]);
+        assert!(outbox.is_idle());
     }
 
     #[test]
