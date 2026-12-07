@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "can-hal-rs"
 version = "0.5.0"
-source = "git+https://github.com/aeolionics-rs/can-hal-rs?branch=aeolionics#0b24d82d644b6cfc99d62288673cbac66280b08a"
+source = "git+https://github.com/aeolionics-rs/can-hal-rs?branch=aeolionics#f244a82994c097ccd43723f8ef8e9617bf594b30"
 
 [[package]]
 name = "can-outbox"
