@@ -1,9 +1,14 @@
 [package]
-name = "can_outbox"
+name = "can-outbox"
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT OR Apache-2.0"
 description = "Frames on their way out to a CAN controller, each with its sender's tag, over a confirmed can-hal channel: queued until there is room, taken back on request, and each sender told what became of its frame."
+repository = "https://github.com/aeolionics-rs/can-outbox"
+keywords = ["can", "can-bus", "no-std", "embedded"]
+categories = ["embedded", "hardware-support", "no-std"]
+# Not on crates.io until can-hal-rs releases confirmed transmission: it takes our fork by git.
+publish = false
 
 # Its own workspace, as the other libraries beside it.
 [workspace]
@@ -14,8 +19,13 @@ default = ["std"]
 std = ["can-hal/std"]
 
 [dependencies]
-# Our fork of can-hal-rs, beside this repository, until upstream has confirmed transmission.
-can-hal = { package = "can-hal-rs", path = "../can-hal-rs/can-hal", default-features = false }
+# Our fork of can-hal-rs, until upstream has confirmed transmission. For changes to the fork not yet
+# pushed, patch it to the checkout beside this one in an untracked .cargo/local.toml (see the README).
+can-hal = { package = "can-hal-rs", git = "https://github.com/aeolionics-rs/can-hal-rs", branch = "aeolionics", default-features = false }
+
+[lints.cargo]
+# Fail the build, not warn, on a dependency the library never uses.
+unused_dependencies = "deny"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

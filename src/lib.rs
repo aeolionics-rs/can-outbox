@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026-2026. Aeolionics, LLC
 //
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Frames on their way out to a CAN controller, each with a tag of its sender's, over a confirmed
 //! channel of `can-hal`'s ([`ConfirmedTransmit`] and [`ReceiveEvents`]). An [`Outbox`] keeps them
@@ -29,10 +29,7 @@ extern crate std;
 use alloc::collections::VecDeque;
 use core::time::Duration;
 
-use can_hal::{
-    Abort, AbortError, BusErrorKind, BusState, ConfirmedTransmit, Event as Reported, Failure, Outcome, ReceiveEvents, TransmitId,
-    TryTransmitError,
-};
+use can_hal::{Abort, AbortError, BusErrorKind, BusState, ConfirmedTransmit, Event as Reported, Failure, Outcome, ReceiveEvents, TransmitId, TryTransmitError};
 
 /// A frame and when it was on the bus, on the channel's clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,7 +113,13 @@ where
     /// ever hands frames straight over.
     pub fn new(channel: C, capacity: usize) -> Self {
         let handed = VecDeque::with_capacity(channel.capacity());
-        Outbox { channel, waiting: VecDeque::with_capacity(capacity), capacity, handed, paused: false }
+        Outbox {
+            channel,
+            waiting: VecDeque::with_capacity(capacity),
+            capacity,
+            handed,
+            paused: false,
+        }
     }
 
     /// The channel itself: to start, stop or recover its controller, or read its state.
@@ -444,7 +447,10 @@ mod tests {
             // Only the oldest pending, which hasn't started, as a controller with one buffer.
             if self.pending.front().is_some_and(|(pending, _)| *pending == id) {
                 self.pending.pop_front();
-                self.reports.push_back(Reported::Transmitted { id, outcome: Outcome::Aborted(Abort::Confirmed) });
+                self.reports.push_back(Reported::Transmitted {
+                    id,
+                    outcome: Outcome::Aborted(Abort::Confirmed),
+                });
             }
             Ok(())
         }
@@ -625,10 +631,12 @@ mod tests {
         let restart = outbox.try_restart(restart, &99, |_| unreachable!("restarted early")).unwrap_err();
         assert_eq!(*restart.by(), 100);
         // As a controller's stop does: the frame it had is reported failed, after the restart.
-        let result: Result<(), MockError> = outbox.try_restart(restart, &100, |channel| {
-            channel.finish_one(|_| Outcome::Failed(Failure::Unconfirmed));
-            Err(MockError)
-        }).unwrap();
+        let result: Result<(), MockError> = outbox
+            .try_restart(restart, &100, |channel| {
+                channel.finish_one(|_| Outcome::Failed(Failure::Unconfirmed));
+                Err(MockError)
+            })
+            .unwrap();
         // The outbox resumes even when the restart fails: the caller has the error.
         assert_eq!(result, Err(MockError));
         assert!(!outbox.is_paused());

@@ -1,8 +1,10 @@
 /target
-Cargo.lock
-.idea/
 
 # IDEs and desktop files
+.idea/
 .vscode/
 *.iml
 .DS_Store
+
+# Local [patch] overrides (.cargo/config.toml includes it if present)
+.cargo/local.toml

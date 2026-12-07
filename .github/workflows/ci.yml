@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026-2026. Aeolionics, LLC
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The check on every pull request and on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  crate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      # Build the crate alone with default features. With cargo's unused_dependencies lint denied in Cargo.toml, this
+      # fails on a dependency that only tests or a non-default feature use, which the --all-targets and --features
+      # steps below count as used. (Not `cargo package`: it can't package a git dependency.)
+      - run: cargo check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo test
+      # no_std, with alloc.
+      - run: cargo build --target thumbv6m-none-eabi --no-default-features
+      - run: cargo build --target thumbv7em-none-eabihf --no-default-features
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check
+      - uses: fsfe/reuse-action@v5

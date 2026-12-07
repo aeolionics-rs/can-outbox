@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026-2026. Aeolionics, LLC
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Local overrides, untracked: a [patch] pointing the fork at the checkout beside this one, for changes
+# not yet pushed (see the README).
+include = [{ path = "local.toml", optional = true }]
