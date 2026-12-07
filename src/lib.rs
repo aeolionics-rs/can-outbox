@@ -51,11 +51,9 @@ pub enum Event<F, T, S> {
     Withdrawn(F, T, Abort),
     /// A frame was not confirmed sent, and won't be tried again, with why.
     Failed(F, T, Failure),
-    /// The controller's error state changed.
+    /// The controller's error state changed: to or from [`BusState::ErrorWarning`] too, where the
+    /// channel tells it.
     BusStateChanged(BusState),
-    /// The controller's error warning was set (`true`) or cleared, an error counter having
-    /// crossed the warning level, as the channel reports it.
-    ErrorWarning(bool),
     /// A bus error, when the channel reports them.
     BusError(BusErrorKind),
 }
@@ -338,7 +336,6 @@ where
                 }
             }
             Reported::BusStateChanged(state) => Event::BusStateChanged(state),
-            Reported::ErrorWarning(set) => Event::ErrorWarning(set),
             Reported::BusError(kind) => Event::BusError(kind),
             // A kind this crate doesn't know yet: passed over.
             _ => return None,
@@ -665,9 +662,9 @@ mod tests {
         channel.reports.push_back(Reported::BusStateChanged(BusState::ErrorPassive));
         assert_eq!(events(&mut outbox), [Event::BusStateChanged(BusState::ErrorPassive)]);
         let channel = outbox.channel_mut();
-        channel.reports.push_back(Reported::ErrorWarning(true));
+        channel.reports.push_back(Reported::BusStateChanged(BusState::ErrorWarning));
         channel.reports.push_back(Reported::BusError(BusErrorKind::Acknowledgement));
-        assert_eq!(events(&mut outbox), [Event::ErrorWarning(true), Event::BusError(BusErrorKind::Acknowledgement)]);
+        assert_eq!(events(&mut outbox), [Event::BusStateChanged(BusState::ErrorWarning), Event::BusError(BusErrorKind::Acknowledgement)]);
     }
 
     #[test]
